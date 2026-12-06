@@ -1,4 +1,5 @@
 import asyncio
+import os
 import websockets
 import json
 
@@ -10,14 +11,26 @@ MAP_N_ADDRESS = 0xD35E
 class StreamWrapper(gym.Wrapper):
     def __init__(self, env, stream_metadata={}):
         super().__init__(env)
-        self.ws_address = "wss://transdimensional.xyz/broadcast"
+        # Relay address is configurable via the POKEAGENT_BROADCAST_WS env var
+        # (e.g. ws://pokeagents-map:3344/broadcast for the self-hosted stack).
+        # Set it to "off" to disable broadcasting entirely.
+        self.ws_address = os.environ.get(
+            "POKEAGENT_BROADCAST_WS",
+            "wss://transdimensional.xyz/broadcast",
+        )
+        self.stream_enabled = self.ws_address.strip().lower() not in (
+            "",
+            "off",
+            "none",
+        )
         self.stream_metadata = stream_metadata
         self.loop = asyncio.new_event_loop()
         asyncio.set_event_loop(self.loop)
         self.websocket = None
-        self.loop.run_until_complete(
-            self.establish_wc_connection()
-        )
+        if self.stream_enabled:
+            self.loop.run_until_complete(
+                self.establish_wc_connection()
+            )
         self.upload_interval = 300
         self.steam_step_counter = 0
         self.env = env
@@ -36,7 +49,7 @@ class StreamWrapper(gym.Wrapper):
         map_n = self.emulator.memory[MAP_N_ADDRESS]
         self.coord_list.append([x_pos, y_pos, map_n])
 
-        if self.steam_step_counter >= self.upload_interval:
+        if self.stream_enabled and self.steam_step_counter >= self.upload_interval:
             self.stream_metadata["extra"] = f"coords: {len(self.env.seen_coords)}"
             self.loop.run_until_complete(
                 self.broadcast_ws_message(
